@@ -85,6 +85,13 @@ const onScanComplete = () => {
 
 onMounted(async () => {
   init.value = await invoke('get_init')
+  // Lavender: the "refresh when the app opens" setting asks Library for a scan once per launch.
+  if (init.value) {
+    shouldScan.value = await invoke('get_fork_config').then(
+      config => config.refreshOnStart === true,
+      () => false
+    )
+  }
   loading.value = false
   await loadGlobalState()
   darkModeHandle(themeMode.value)

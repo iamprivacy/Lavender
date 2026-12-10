@@ -23,6 +23,7 @@ const forkConfigState = ref({
   repairKeepsWordTiming: true,
   exportWordTimestamps: false,
   lyricsEdition: 'follow-file',
+  refreshOnStart: false,
 })
 const localDbStatusState = ref({ configuredPath: null, open: false, info: null, error: null })
 // Why the last save of these settings failed, until one succeeds. Kept here

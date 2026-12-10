@@ -25,6 +25,26 @@ A bullet that closes a reported issue names it in full and links to it:
 `(#11)`. These notes are read outside the repo, where a bare number is neither
 a link nor obviously an issue. A test enforces it.
 
+## 🗂️ v0.1.6 (2026-12-10)
+
+<p align="center">
+  <strong>💜 If you enjoy Lavender, a star on this repo goes a long way, and if you'd like to help me afford to keep developing it, consider donating.</strong>
+</p>
+
+<p align="center">
+  <a href="https://www.buymeacoffee.com/iamprivacy"><img src="https://img.shields.io/badge/-Buy%20me%20a%20coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
+</p>
+
+### ✨ Added
+
+- 🔄 Optional: Lavender can refresh your library each time it opens, so new, changed and removed files show up on their own. Turn it on in Settings, under Lyrics source, Library.
+
+### 🐛 Fixed
+
+- 🌊 Waves: right after an update, lookups no longer fall back to default settings before Lavender has been opened once.
+- 🌊 Waves: every answer comes within 20 seconds, tracks without an album tag are looked up, and a bad request no longer stops the helper.
+- 🧱 A mass download or export no longer hangs when one track fails; that track is logged as an error and the run goes on.
+
 ## 🗂️ v0.1.5 (2026-11-26)
 
 <p align="center">

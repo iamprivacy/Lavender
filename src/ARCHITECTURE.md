@@ -212,7 +212,9 @@ does with the password and that the endpoint is against Apple's terms, and a
 Check button (`check_apple_token`, which names the account's storefront). A "Lyrics
 edition" group (`lyricsEdition`: `follow-file`, `explicit` or `clean`) says which cut of a
 song the local database and the extra sources should prefer. An "Export" group
-holds "Write word timestamps into exported .lrc files" (`exportWordTimestamps`).
+holds "Write word timestamps into exported .lrc files" (`exportWordTimestamps`), and a
+"Library" group "Refresh the library when the app opens" (`refreshOnStart`, off by
+default), which `App.vue` reads at start to set `Library`'s `shouldScan`.
 `composables/lyrics-source.js` holds the shared fork config and local
 database status and listens to the `local-db-status` event; `MyLrclib.vue` uses
 it to say when searches also use the local database. Tests:

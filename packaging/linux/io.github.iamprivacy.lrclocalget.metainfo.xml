@@ -19,6 +19,15 @@
   <url type="bugtracker">https://github.com/iamprivacy/Lavender/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.6" date="2026-12-10">
+      <description>
+        <ul>
+          <li>An optional setting refreshes the library each time Lavender opens</li>
+          <li>Lyrics requests from Waves use your settings even before Lavender is reopened after an update, and always get an answer within 20 seconds</li>
+          <li>A mass download or export no longer hangs when one track fails unexpectedly</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-11-26">
       <description>
         <ul>

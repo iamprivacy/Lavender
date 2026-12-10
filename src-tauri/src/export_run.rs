@@ -501,6 +501,22 @@ fn already_current(
     true
 }
 
+/// `export_one` for the worker: a panic on one track (the tag library on a
+/// damaged file) is that track's error. Left to unwind, it would end the
+/// worker with its stop flag unset, and the run would read as running, and
+/// refuse to resume, for good.
+fn export_one_caught(
+    track: &PersistentTrack,
+    formats: &[ExportFormat],
+    embed_allowed: impl FnMut() -> bool,
+) -> TrackOutcome {
+    let export = std::panic::AssertUnwindSafe(|| export_one(track, formats, embed_allowed));
+    std::panic::catch_unwind(export).unwrap_or_else(|_| TrackOutcome {
+        status: ITEM_ERROR,
+        message: "The export of this track failed unexpectedly".to_owned(),
+    })
+}
+
 /// What one track came to.
 #[derive(Debug, PartialEq)]
 pub struct TrackOutcome {
@@ -789,7 +805,7 @@ fn work(app: &AppHandle, stop: &Arc<AtomicBool>) {
                 } else {
                     // The experimental setting is read at each embedded
                     // write, not when the batch was queued, as upstream does.
-                    export_one(&track, &item.formats, || embedding_allowed(app))
+                    export_one_caught(&track, &item.formats, || embedding_allowed(app))
                 };
                 (track.title, track.artist_name, result)
             }
@@ -1182,6 +1198,16 @@ mod tests {
             "{}",
             embedded.message
         );
+    }
+
+    #[test]
+    fn a_track_that_panics_is_an_error_and_the_worker_lives() {
+        let dir = tempfile::tempdir().unwrap();
+        let track = track(dir.path(), &lyricsfile());
+        let caught = export_one_caught(&track, &[ExportFormat::Embedded], || {
+            panic!("a damaged file")
+        });
+        assert_eq!(caught.status, ITEM_ERROR);
     }
 
     #[test]

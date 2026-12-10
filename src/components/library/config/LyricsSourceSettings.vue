@@ -621,6 +621,13 @@
         Lyricify, Walaoke and AMLL; others may show or ignore them)
       </CheckboxButton>
     </div>
+
+    <div class="flex flex-col gap-2 mt-6">
+      <div class="text-sm font-bold">Library</div>
+      <CheckboxButton id="refresh-on-start" v-model="refreshOnStart" name="refresh-on-start">
+        Refresh the library when the app opens (finds new, changed and removed files)
+      </CheckboxButton>
+    </div>
   </div>
 </template>
 
@@ -662,6 +669,7 @@ const extraRefusedWords = ref(true)
 const repairReplacesText = ref(false)
 const repairKeepsWordTiming = ref(true)
 const exportWordTimestamps = ref(false)
+const refreshOnStart = ref(false)
 const lyricsEdition = ref('follow-file')
 const checkedCount = ref(0)
 const upgradeCheckedCount = ref(0)
@@ -805,6 +813,7 @@ const load = async () => {
   repairReplacesText.value = config.repairReplacesText === true
   repairKeepsWordTiming.value = config.repairKeepsWordTiming !== false
   exportWordTimestamps.value = config.exportWordTimestamps === true
+  refreshOnStart.value = config.refreshOnStart === true
   lyricsEdition.value = config.lyricsEdition || 'follow-file'
   info.value = status.open ? status.info : null
   await refreshCheckedCount()
@@ -860,6 +869,7 @@ const currentConfig = () => ({
   repairReplacesText: repairReplacesText.value,
   repairKeepsWordTiming: repairKeepsWordTiming.value,
   exportWordTimestamps: exportWordTimestamps.value,
+  refreshOnStart: refreshOnStart.value,
   lyricsEdition: lyricsEdition.value,
 })
 

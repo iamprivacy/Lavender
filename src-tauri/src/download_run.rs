@@ -603,7 +603,18 @@ async fn work(app: &AppHandle, stop: &Arc<AtomicBool>) {
             Err(_) => (format!("Track {}", item.track_id), String::new()),
         };
         let result = match track {
-            Ok(_) => crate::download_track(app, item.track_id, item.auto_export, item.upgrade).await,
+            // In a task of its own, so a panic on one track is that track's
+            // failure. Left to unwind, it would end the worker with its stop
+            // flag unset, and the run would read as running for good.
+            Ok(_) => {
+                let handle = app.clone();
+                let (track_id, auto_export, upgrade) = (item.track_id, item.auto_export, item.upgrade);
+                tauri::async_runtime::spawn(async move {
+                    crate::download_track(&handle, track_id, auto_export, upgrade).await
+                })
+                .await
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("The download of this track failed unexpectedly")))
+            }
             Err(error) => Err(error),
         };
         let (status, message) = match result {

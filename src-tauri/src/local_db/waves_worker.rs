@@ -14,7 +14,8 @@
 //! Protocol, one JSON object per line:
 //! - first, the worker says `{"protocol":1,"app":"Lavender","version":"x.y.z"}`;
 //! - a request is `{"id":..,"title":..,"artist":..,"album":..,"album_artist":..,"duration":..}`
-//!   (`album` and `album_artist` may be left out, `duration` is in seconds);
+//!   (`album` and `album_artist` may be left out or `null`, `duration` is in
+//!   seconds);
 //! - each reply carries the request's `id` and a `status` of `found`,
 //!   `not_found` or `error`, plus the lyrics (see `Reply`).
 //!
@@ -48,6 +49,9 @@ pub const IDENTIFIER: &str = "io.github.iamprivacy.lrclocalget";
 pub const DATA_DIR_ENV: &str = "LAVENDER_DATA_DIR";
 /// The online instance when the settings do not name one (upstream's default).
 const DEFAULT_INSTANCE: &str = "https://lrclib.net";
+/// The longest one answer may take. Waves waits 25 s for a reply; a hanging
+/// LRCLIB (three tries of 10 s) and the extra sources' 20 s could pass that.
+const ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Whether this process was started as the worker.
 pub fn requested() -> bool {
@@ -124,22 +128,24 @@ impl Settings {
 
 /// Reads the settings from `<dir>/db.sqlite3`, read-only and without
 /// migrations, so an open app (or one of another version) is left alone.
-/// Anything unreadable falls back to the defaults, as the app itself does.
-pub fn load_settings(dir: Option<&Path>) -> Settings {
+/// Without that file the defaults apply, as in an app never opened. `None`
+/// when the file is there but its settings do not read (a newer Lavender
+/// not opened yet, whose settings table lacks a column): the defaults would
+/// send a local-only user's lookups online, so no lookup is made.
+pub fn load_settings(dir: Option<&Path>) -> Option<Settings> {
     let Some(path) = dir
         .map(|dir| dir.join("db.sqlite3"))
         .filter(|path| path.is_file())
     else {
-        return Settings::defaults();
+        return Some(Settings::defaults());
     };
-    let Ok(conn) = Connection::open_with_flags(
+    let conn = Connection::open_with_flags(
         &path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    ) else {
-        return Settings::defaults();
-    };
+    )
+    .ok()?;
     let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
-    let fork_config = config::get(&conn).ok();
+    let fork_config = config::get(&conn).ok()?;
     let lrclib_instance = conn
         .query_row(
             "SELECT lrclib_instance FROM config_data LIMIT 1",
@@ -150,11 +156,11 @@ pub fn load_settings(dir: Option<&Path>) -> Settings {
         .flatten()
         .map(|instance| instance.trim().to_owned())
         .filter(|instance| !instance.is_empty());
-    Settings {
-        from_app: fork_config.is_some() || lrclib_instance.is_some(),
-        fork_config: fork_config.unwrap_or_default(),
+    Some(Settings {
+        from_app: true,
+        fork_config,
         lrclib_instance: lrclib_instance.unwrap_or_else(|| DEFAULT_INSTANCE.to_owned()),
-    }
+    })
 }
 
 /// The local database, kept open between requests (opening a large dump
@@ -294,10 +300,12 @@ pub struct Request {
     pub id: serde_json::Value,
     pub title: String,
     pub artist: String,
+    /// Left out or `null` for a track without the tag, like the next.
     #[serde(default)]
-    pub album: String,
+    pub album: Option<String>,
     #[serde(default)]
     pub album_artist: Option<String>,
+    /// Required: LRCLIB matches by length, so there is no lookup without it.
     pub duration: f64,
 }
 
@@ -356,6 +364,7 @@ pub async fn answer(
     } else {
         0.0
     };
+    let album = request.album.unwrap_or_default();
     let album_artist = request
         .album_artist
         .as_deref()
@@ -364,7 +373,7 @@ pub async fn answer(
     let outcome = source::get_raw_noted(
         &host,
         &request.title,
-        &request.album,
+        &album,
         &request.artist,
         album_artist,
         duration,
@@ -377,7 +386,7 @@ pub async fn answer(
         file_path: String::new(),
         file_name: String::new(),
         title: request.title.clone(),
-        album_name: request.album.clone(),
+        album_name: album,
         album_artist_name: album_artist.map(str::to_owned),
         album_id: 0,
         artist_name: request.artist.clone(),
@@ -495,27 +504,48 @@ where
     )
     .await?;
     let db: Arc<Mutex<Option<OpenDump>>> = Arc::default();
-    let mut lines = input.lines();
-    while let Some(line) = lines.next_line().await? {
+    let mut input = input;
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        if input.read_until(b'\n', &mut bytes).await? == 0 {
+            return Ok(());
+        }
+        // Lossy, so a line that is not UTF-8 still gets its reply.
+        let line = String::from_utf8_lossy(&bytes);
         if line.trim().is_empty() {
             continue;
         }
-        let settings = load_settings(dir.as_deref());
-        let reply = match serde_json::from_str::<Request>(&line) {
-            Ok(request) => answer(request, &settings, db.clone()).await,
-            Err(_) => {
+        let reply = match (
+            serde_json::from_str::<Request>(&line),
+            load_settings(dir.as_deref()),
+        ) {
+            (Err(_), settings) => {
                 let id = serde_json::from_str::<serde_json::Value>(&line)
                     .ok()
                     .and_then(|value| value.get("id").cloned())
                     .unwrap_or_default();
-                let mut reply = Reply::new(id, "error", &settings);
-                reply.error = Some(ErrorKind::BadRequest);
-                reply
+                failed(id, ErrorKind::BadRequest, settings.as_ref())
+            }
+            (Ok(request), None) => failed(request.id, ErrorKind::LookupFailed, None),
+            (Ok(request), Some(settings)) => {
+                let id = request.id.clone();
+                let answer = answer(request, &settings, db.clone());
+                match tokio::time::timeout(ANSWER_LIMIT, answer).await {
+                    Ok(reply) => reply,
+                    Err(_) => failed(id, ErrorKind::LookupFailed, Some(&settings)),
+                }
             }
         };
         write_line(&mut output, &reply).await?;
     }
-    Ok(())
+}
+
+/// A reply that carries no lyrics, only why.
+fn failed(id: serde_json::Value, error: ErrorKind, settings: Option<&Settings>) -> Reply {
+    let mut reply = Reply::new(id, "error", settings.unwrap_or(&Settings::defaults()));
+    reply.error = Some(error);
+    reply
 }
 
 #[cfg(test)]
@@ -542,7 +572,7 @@ mod tests {
             id: serde_json::json!(7),
             title: title.to_owned(),
             artist: artist.to_owned(),
-            album: album.to_owned(),
+            album: Some(album.to_owned()),
             album_artist: None,
             duration,
         }
@@ -572,11 +602,11 @@ mod tests {
     #[test]
     fn settings_default_without_the_app_database() {
         let dir = tempfile::tempdir().unwrap();
-        let settings = load_settings(Some(dir.path()));
+        let settings = load_settings(Some(dir.path())).unwrap();
         assert!(!settings.from_app);
         assert_eq!(settings.fork_config.lyrics_source, LyricsSource::Online);
         assert_eq!(settings.lrclib_instance, DEFAULT_INSTANCE);
-        assert!(!load_settings(None).from_app);
+        assert!(!load_settings(None).unwrap().from_app);
     }
 
     #[test]
@@ -586,7 +616,7 @@ mod tests {
         wanted.lrclib_instance = "https://lrclib.example".to_owned();
         wanted.fork_config.export_word_timestamps = true;
         app_db(dir.path(), &wanted);
-        let settings = load_settings(Some(dir.path()));
+        let settings = load_settings(Some(dir.path())).unwrap();
         assert!(settings.from_app);
         assert_eq!(settings.fork_config.lyrics_source, LyricsSource::Local);
         assert_eq!(
@@ -661,6 +691,7 @@ mod tests {
             "\n",
             "{\"id\":\"b\",\"title\":42}\n",
             "not json\n",
+            "{\"id\":\"c\",\"title\":\"No Such Song Anywhere\",\"artist\":\"Nobody\",\"album\":null,\"duration\":123}\n",
         );
         let mut output = Vec::new();
         serve(
@@ -675,7 +706,9 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        assert_eq!(lines.len(), 4);
+        assert_eq!(lines.len(), 5);
+        assert_eq!(lines[4]["id"], "c");
+        assert_eq!(lines[4]["status"], "not_found");
         assert_eq!(lines[0]["protocol"], PROTOCOL);
         assert_eq!(lines[0]["app"], "Lavender");
         assert_eq!(lines[1]["id"], "a");
@@ -685,6 +718,60 @@ mod tests {
         assert_eq!(lines[2]["error"], "bad_request");
         assert_eq!(lines[3]["error"], "bad_request");
         assert!(lines[1].get("synced_enhanced").is_none());
+    }
+
+    async fn replies(input: &[u8], dir: &Path) -> Vec<serde_json::Value> {
+        let mut output = Vec::new();
+        serve(input, &mut output, Some(dir.to_path_buf()))
+            .await
+            .unwrap();
+        String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn settings_that_do_not_read_stop_the_lookup() {
+        // The settings table of an older version: a column the query names is missing.
+        let dir = tempfile::tempdir().unwrap();
+        Connection::open(dir.path().join("db.sqlite3"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE fork_config (id INTEGER PRIMARY KEY, lyrics_source TEXT);
+                 INSERT INTO fork_config VALUES (1, 'local');
+                 CREATE TABLE config_data (lrclib_instance TEXT);
+                 INSERT INTO config_data VALUES ('https://lrclib.example');",
+            )
+            .unwrap();
+        assert!(load_settings(Some(dir.path())).is_none());
+        let lines = replies(
+            b"{\"id\":1,\"title\":\"A\",\"artist\":\"B\",\"duration\":100}\n",
+            dir.path(),
+        )
+        .await;
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["id"], 1);
+        assert_eq!(lines[0]["status"], "error");
+        assert_eq!(lines[0]["error"], "lookup_failed");
+    }
+
+    #[tokio::test]
+    async fn a_line_that_is_not_utf8_is_still_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let dump = fixture_db(dir.path());
+        app_db(dir.path(), &local_settings(Some(&dump)));
+        let lines = replies(
+            b"{\"id\":2,\"title\":\"\xff\xfe\",\"artist\":\"B\",\"duration\":100}\n{\"id\":3,\xff\n",
+            dir.path(),
+        )
+        .await;
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["id"], 2);
+        assert_eq!(lines[0]["status"], "not_found");
+        assert_eq!(lines[1]["error"], "bad_request");
     }
 
     #[test]

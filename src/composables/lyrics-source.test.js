@@ -69,6 +69,7 @@ describe('useLyricsSource', () => {
     expect(source.forkConfig.value.repairKeepsWordTiming).toBe(true)
     expect(source.forkConfig.value.exportWordTimestamps).toBe(false)
     expect(source.forkConfig.value.lyricsEdition).toBe('follow-file')
+    expect(source.forkConfig.value.refreshOnStart).toBe(false)
 
     await source.loadLyricsSource()
     expect(source.isLocal.value).toBe(true)

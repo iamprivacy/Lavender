@@ -187,6 +187,8 @@ in online mode too.
   release only after its signed checksums match. Every release also ships a
   signed `SHA256SUMS` file.
 - Its own lavender look and icon, so the two apps are easy to tell apart.
+- An optional setting that refreshes the library each time the app opens, so
+  new, changed and removed files show up without clicking Refresh library.
 - The [Waves](https://getwaves.dev) music app can ask an installed Lavender
   for lyrics while it downloads (its **Ask Lavender first** setting), so your
   Lavender settings pick them. Lavender opens no window for this and changes
