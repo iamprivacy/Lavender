@@ -1,5 +1,5 @@
-//! TTML lyrics in Apple Music's dialect, as Apple Music serves them and as
-//! the AMLL TTML database stores them.
+//! TTML lyrics in Apple Music's dialect, as Apple Music serves them, as the
+//! AMLL TTML database stores them and as lrc.red re-serves them.
 //!
 //! ```text
 //! <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="..." xmlns:itunes="..." itunes:timing="Word">
@@ -21,7 +21,8 @@
 //! holds one sequence of words) are left out with everything inside them.
 //! Whitespace between spans, or at the start of a span's text, ends up at
 //! the end of the word before it (`lyricsfile::Line::from_words`). A `p`
-//! without timed spans is a line-synced line. Singers (`ttm:agent`) and song
+//! without timed spans is a line-synced line; a `p` with no timing at all is
+//! left out of the lines and read by `plain` instead. Singers (`ttm:agent`) and song
 //! parts are dropped: upstream has no place for them.
 //!
 //! Times are `h:mm:ss.fff`, `mm:ss.fff` or `ss.fff` (a comma decimal is
@@ -74,6 +75,25 @@ fn seconds_to_ms(text: &str) -> Option<i64> {
 /// Every `p` as a line, in document order. `None` when the text is not
 /// well-formed XML or has no `tt` root.
 pub fn parse(xml: &str) -> Option<Vec<Line>> {
+    read(xml).map(|parser| parser.lines)
+}
+
+/// The untimed lines of a TTML document as plain lyrics, one per line and a
+/// blank line between `div`s (verses), or `None` when it has none. lrc.red
+/// serves a song it has no timing for this way (`timing="None"`). A document
+/// with any timed line is not plain: its untimed lines alone would leave
+/// words out.
+pub fn plain(xml: &str) -> Option<String> {
+    let parser = read(xml)?;
+    if !parser.lines.is_empty() {
+        return None;
+    }
+    let text = parser.untimed.join("\n");
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn read(xml: &str) -> Option<Parser> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut parser = Parser::default();
@@ -104,7 +124,7 @@ pub fn parse(xml: &str) -> Option<Vec<Line>> {
             _ => {}
         }
     }
-    parser.saw_root.then_some(parser.lines)
+    parser.saw_root.then_some(parser)
 }
 
 /// A span being read: its timing and the text seen so far.
@@ -128,6 +148,8 @@ struct OpenLine {
 #[derive(Default)]
 struct Parser {
     lines: Vec<Line>,
+    /// Lines with no timing at all, `""` marking the end of a `div`.
+    untimed: Vec<String>,
     line: Option<OpenLine>,
     span: Option<OpenSpan>,
     /// Depth inside an element that is skipped with everything in it.
@@ -214,9 +236,19 @@ impl Parser {
             }
             b"p" => {
                 self.span = None;
-                if let Some(done) = self.line.take().and_then(close_line) {
-                    self.lines.push(done);
+                match self.line.take() {
+                    Some(line) if line.begin.is_none() && line.words.is_empty() => {
+                        let text = squash_whitespace(line.loose.trim());
+                        if !text.is_empty() {
+                            self.untimed.push(text);
+                        }
+                    }
+                    Some(line) => self.lines.extend(close_line(line)),
+                    None => {}
                 }
+            }
+            b"div" if self.untimed.last().is_some_and(|line| !line.is_empty()) => {
+                self.untimed.push(String::new());
             }
             _ => {}
         }
@@ -439,5 +471,24 @@ mod tests {
             "a truncated file still gives its complete lines"
         );
         assert!(lines(r#"{"not":"xml"}"#).is_none());
+    }
+
+    #[test]
+    fn untimed_lines_are_plain_lyrics_with_a_blank_line_between_verses() {
+        let xml = r#"<tt timing="None"><body>
+            <div><p>We split the  world</p><p><span>Close our</span> eyes</p></div>
+            <div><p>We lived inside</p></div><div></div></body></tt>"#;
+        assert!(lines(xml).is_none(), "no timing, no synced lines");
+        assert_eq!(
+            plain(xml).as_deref(),
+            Some("We split the world\nClose our eyes\n\nWe lived inside")
+        );
+        let timed = r#"<tt><body><div><p begin="1">one</p><p begin="2">two</p></div></body></tt>"#;
+        assert_eq!(plain(timed), None, "timed lines are not plain lyrics");
+        assert_eq!(plain("<tt><body><div><p> </p></div></body></tt>"), None);
+        assert_eq!(plain("<html><p>x</p></html>"), None, "no tt root");
+        let mixed = r#"<tt><body><div><p begin="1">one</p><p>two</p><p>three</p></div></body></tt>"#;
+        assert!(lines(mixed).is_none(), "one timed line is too few");
+        assert_eq!(plain(mixed), None, "not two lines of three as plain lyrics");
     }
 }

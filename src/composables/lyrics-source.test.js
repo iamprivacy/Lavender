@@ -61,6 +61,7 @@ describe('useLyricsSource', () => {
     expect(source.forkConfig.value.extraAmll).toBe(false)
     expect(source.forkConfig.value.extraApple).toBe(false)
     expect(source.forkConfig.value.appleUserToken).toBeNull()
+    expect(source.forkConfig.value.extraLrcred).toBe(false)
     expect(source.forkConfig.value.extraNetease).toBe(false)
     expect(source.forkConfig.value.extraQq).toBe(false)
     expect(source.forkConfig.value.extraPlainLyrics).toBe(false)

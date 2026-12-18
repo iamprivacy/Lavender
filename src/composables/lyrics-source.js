@@ -15,6 +15,7 @@ const forkConfigState = ref({
   extraAmll: false,
   extraApple: false,
   appleUserToken: null,
+  extraLrcred: false,
   extraNetease: false,
   extraQq: false,
   extraPlainLyrics: false,

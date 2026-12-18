@@ -196,9 +196,9 @@ show "counting..." until `count_local_db_rows` answers, since opening a database
 no longer counts its rows) and the
 "If not found locally, try online LRCLIB" checkbox. Below the Local-only block,
 shown in both modes, an "Extra sources" group switches on the sources asked only
-when LRCLIB has nothing (the AMLL TTML database, Apple Music, NetEase Cloud
-Music, then QQ Music, all off by default) and whether plain lyrics from them
-are accepted (`extraAmll`, `extraApple`, `extraNetease`, `extraQq`,
+when LRCLIB has nothing (the AMLL TTML database, Apple Music, lrc.red, NetEase
+Cloud Music, then QQ Music, all off by default) and whether plain lyrics from
+them are accepted (`extraAmll`, `extraApple`, `extraLrcred`, `extraNetease`, `extraQq`,
 `extraPlainLyrics` in the fork config); while plain lyrics are not accepted, a
 checkbox keeps the words of lyrics timed too badly to follow (`extraRefusedWords`,
 on by default). A "Repairs" group sets what "Upgrade to the best match" may do with

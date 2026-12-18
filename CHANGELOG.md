@@ -25,6 +25,24 @@ A bullet that closes a reported issue names it in full and links to it:
 `(#11)`. These notes are read outside the repo, where a bare number is neither
 a link nor obviously an issue. A test enforces it.
 
+## 🗂️ v0.1.7 (2026-12-17)
+
+<p align="center">
+  <strong>💜 If you enjoy Lavender, a star on this repo goes a long way, and if you'd like to help me afford to keep developing it, consider donating.</strong>
+</p>
+
+<p align="center">
+  <a href="https://www.buymeacoffee.com/iamprivacy"><img src="https://img.shields.io/badge/-Buy%20me%20a%20coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
+</p>
+
+### ✨ Added
+
+- 🎤 lrc.red is a new optional extra lyrics source, asked after Apple Music: word-synced lyrics for many songs, and with unsynced lyrics accepted, words for some songs no other source has. Off by default; turn it on in Settings, under Lyrics source, Extra sources ([issue #1](https://github.com/iamprivacy/Lavender/issues/1)).
+
+### 🔧 Changed
+
+- ⏱️ With unsynced lyrics accepted, unsynced lyrics from one extra source are used only when no source after it has the song synced, so QQ Music's synced lyrics now win over NetEase's unsynced ones.
+
 ## 🗂️ v0.1.6 (2026-12-10)
 
 <p align="center">

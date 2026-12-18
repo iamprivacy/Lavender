@@ -19,6 +19,14 @@
   <url type="bugtracker">https://github.com/iamprivacy/Lavender/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.7" date="2026-12-17">
+      <description>
+        <ul>
+          <li>lrc.red is a new optional extra lyrics source with word-synced lyrics for many songs</li>
+          <li>With unsynced lyrics accepted, unsynced lyrics from one extra source give way to synced ones from a source after it</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-12-10">
       <description>
         <ul>
@@ -80,7 +88,7 @@
         <ul>
           <li>Look lyrics up offline in a local copy of the LRCLIB database, with tolerant matching and a content score that picks the best upload</li>
           <li>Upgrade lyrics you already have, from plain to synced and from synced to word-synced, keeping the ones you edited</li>
-          <li>Optional extra sources: the AMLL TTML database, Apple Music, NetEase Cloud Music and QQ Music</li>
+          <li>Optional extra sources: the AMLL TTML database, Apple Music, lrc.red, NetEase Cloud Music and QQ Music</li>
           <li>A Lyrics edition setting that prefers uncensored lyrics for explicit songs</li>
           <li>Mass downloads that pause, resume and survive a restart or a dropped connection</li>
           <li>An opt-in update check that installs only signed releases</li>

@@ -658,6 +658,44 @@ blank, the official free tier gives a 30 percent snippet) and ChartLyrics
 (gone) are dead ends. The ladder, the matcher and the settings group still
 take a plain-text step the day a verifiable source appears.
 
+**Step 3: lrc.red (`extra/lrcred.rs`), asked for in issue 1 of the public
+Lavender repo.** A public
+lyrics site with a documented, keyless JSON API (lrc.red/api, robots.txt
+allows everything), probed on 2026-12-17 and recorded as fixtures in
+`src-tauri/tests/fixtures/lrcred/`:
+
+- `GET /search.json?q=<title artist>` returns `hits[]` with `isrc`, `title`,
+  `artist`, `album`, `year` and `duration` in seconds with milliseconds,
+  24 to a page (only the first is read). Fuzzy like NetEase's (tribute and
+  live uploads come along), but a nonsense query returns no hits.
+- `GET /s/<ISRC>.ttml` returns TTML in Apple Music's dialect, read by
+  `word_sync/ttml.rs`: word-timed spans, timed lines, or for a song without
+  timing (`lrc:timing="None"`) untimed lines, which `ttml::plain` turns into
+  plain lyrics, a blank line between verses, taken only with the plain switch
+  on. An unknown ISRC answers 404, read as no lyrics rather than trouble
+  (`extra::HttpStatus`). The ISRC goes into the path, so only letters and
+  digits are ever asked for.
+
+It sits after Apple Music in the ladder: the same word-synced data without a
+subscription. It answers Hello by Adele word-synced, and Dragonflies by
+Lifehouse, the track that started this part, with plain lyrics (the
+`Goodbye Kanan - EP` release, 244.7 s). Setting `fork_config.extra_lrcred`,
+off by default (schema version 16). The site appears to re-host Apple Music
+lyrics and is run by one person; like NetEase and QQ it may stop answering
+at any time, and the breaker then pauses it.
+
+Its API page sets two conditions: a User-Agent naming the app with a link
+and an email address (bulk requests without one may have the IP blocked),
+and a link back to lrc.red wherever its data is shown. lrc.red's client alone
+sends `Lavender v<version> (https://github.com/iamprivacy/Lavender;
+lavender@iamprivacy.me)`, a forwarding address of the maintainer's that
+names the app, not the user. Open: the lyrics carry no credit beyond the
+"lrcred:" note in the download log and the settings label.
+
+**Not added: Lyricsify** (asked for in the same issue). Its home page loads,
+but the search and every other page answered 403 behind a Cloudflare
+JavaScript challenge, the same wall as Genius.
+
 ## Part G. In-app update and Lavender's About dialog
 
 Upstream's About dialog checked LRCGET's releases and told Lavender users to

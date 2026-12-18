@@ -57,7 +57,7 @@ With NetEase Cloud Music and QQ Music turned on, the same download finds all
 | Matches tracks with messy tags (feat., remaster, several artists...) | | ✅ * |
 | Picks the best of several uploads for a song | | ✅ * |
 | Upgrade lyrics you already have | | ✅ * |
-| Extra sources: AMLL, Apple Music, NetEase, QQ Music | | ✅ (optional, off by default) |
+| Extra sources: AMLL, Apple Music, lrc.red, NetEase, QQ Music | | ✅ (optional, off by default) |
 | Word-synced lyrics from LRCLIB: badges, per-word highlighting, editor | ✅ | ✅ |
 | Word-synced lyrics from the extra sources, word timestamps in `.lrc` export | | ✅ |
 | Prefers uncensored lyrics for explicit songs | | ✅ ** |
@@ -143,14 +143,14 @@ them uncensored. The download log says why each track was kept.
 ### Extra lyrics sources (optional)
 
 When LRCLIB has nothing, Lavender can ask the **AMLL TTML database**, **Apple
-Music**, **NetEase Cloud Music** and **QQ Music**, in that order. They all work
+Music**, **lrc.red**, **NetEase Cloud Music** and **QQ Music**, in that order. They all work
 in online mode too.
 
 - All of them are **off by default**. When you turn one on, it gets the title
   and artist of each track LRCLIB couldn't answer, and nothing else. The AMLL
   database is searched through NetEase and QQ Music, so turning it on sends
   those two the same details.
-- The AMLL database, Apple Music and sometimes NetEase have **word-synced**
+- The AMLL database, Apple Music, lrc.red and sometimes NetEase have **word-synced**
   lyrics. The player highlights each word as it's sung, and `.lrc` export can
   include the word timestamps (enhanced LRC) if you want it to. Search Lyrics
   marks word-synced results with a "Word Synced" badge.

@@ -517,6 +517,7 @@ src-tauri/src/local_db/
 ├── extra/
 │   ├── mod.rs      # Extra-source ladder: enabled sources, candidate ranking, LookupNote, after_lrclib
 │   ├── lrc.rs      # LRC text -> synced or plain lyrics -> lrclib::get::RawResponse
+│   ├── lrcred.rs   # lrc.red client (search, TTML by ISRC) and its recorded-fixture tests
 │   ├── netease.rs  # NetEase Cloud Music client (search, lyric) and its recorded-fixture tests
 │   ├── qq.rs       # QQ Music client (search, lyric) and its recorded-fixture tests
 │   └── quality.rs  # Ignored live test: the same songs from LRCLIB, NetEase and QQ, checked as .lrc files
@@ -524,7 +525,7 @@ src-tauri/src/local_db/
 │   ├── mod.rs      # Word-synced lyrics (a timestamp per word): what upstream stores, what the fork adds
 │   ├── lyricsfile.rs # Timed lines with words -> upstream's lyricsfile document and a RawResponse
 │   ├── yrc.rs      # NetEase word-level lyrics (yrc) -> timed lines, credits filtered like the LRC path
-│   ├── ttml.rs     # Apple Music / AMLL TTML -> timed lines (quick-xml)
+│   ├── ttml.rs     # Apple Music / AMLL / lrc.red TTML -> timed lines, or plain text (quick-xml)
 │   ├── amll.rs     # AMLL TTML database step: daily index, files by NetEase or QQ id
 │   ├── apple.rs    # Apple Music step: developer token scrape, storefront, search, syllable-lyrics
 │   ├── apple_login.rs # Incognito sign-in window; reads the media-user-token cookie, wipes, closes
@@ -712,16 +713,20 @@ src-tauri/src/local_db/
   lyrics" in the log; otherwise the answer is dropped, an honest miss, and
   `tokens` carries `refused-words` only while such words are kept. `lookup` judges
   the answers of AMLL and Apple too, against the file's own length.
-- **Extra sources (settings `extra_amll`, `extra_apple`, `extra_netease`,
-  `extra_qq`, `extra_plain_lyrics`, all off by default, and
+- **Extra sources (settings `extra_amll`, `extra_apple`, `extra_lrcred`,
+  `extra_netease`, `extra_qq`, `extra_plain_lyrics`, all off by default, and
   `extra_refused_words`, on):** `extra::after_lrclib`
   runs in `download_lyrics` right after the
   LRCLIB lookup and only when that lookup classified as not found (local,
   then online, as the settings allow). It walks the ladder in
   `ExtraSource::LADDER`, best result first: the AMLL TTML database
-  (`word_sync/amll.rs`), Apple Music (`word_sync/apple.rs`), NetEase Cloud Music
-  (`extra/netease.rs`), then QQ Music (`extra/qq.rs`). The first two give
-  word-synced lyrics (see **Word-synced lyrics** below). NetEase and QQ are two unofficial
+  (`word_sync/amll.rs`), Apple Music (`word_sync/apple.rs`), lrc.red
+  (`extra/lrcred.rs`), NetEase Cloud Music (`extra/netease.rs`), then QQ Music
+  (`extra/qq.rs`). The first three give word-synced lyrics (see **Word-synced
+  lyrics** below). lrc.red has a documented JSON API: a search giving ISRC,
+  title, artist, album and exact length, then TTML by ISRC (read by
+  `word_sync/ttml.rs`; untimed lines are plain lyrics, a 404 is no lyrics).
+  NetEase and QQ are two unofficial
   JSON endpoints: a fuzzy search (`extra::search_query`: the title without
   bracketed parts plus the main artist, normalized), then the LRC text of a
   song, keyed by the source's own id (`Candidate::id` is a string: NetEase's

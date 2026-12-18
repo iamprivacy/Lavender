@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::edition::EditionPreference;
 
-pub const SCHEMA_VERSION: i64 = 15;
+pub const SCHEMA_VERSION: i64 = 16;
 /// The version from which a change to how local rows are ranked, or to what
 /// the Upgrade run does with stored lyrics, last made earlier Upgrade checks
 /// stale (`attempts::upgrade_checks`): version 12, when unevenly timed
@@ -97,6 +97,9 @@ pub struct ForkConfig {
     /// settings page, never logged.
     #[serde(default)]
     pub apple_user_token: Option<String>,
+    /// lrc.red: word-synced lyrics by ISRC through its public JSON API.
+    #[serde(default)]
+    pub extra_lrcred: bool,
     /// NetEase Cloud Music: synced lyrics through its unofficial JSON API.
     #[serde(default)]
     pub extra_netease: bool,
@@ -154,6 +157,7 @@ impl Default for ForkConfig {
             extra_amll: false,
             extra_apple: false,
             apple_user_token: None,
+            extra_lrcred: false,
             extra_netease: false,
             extra_qq: false,
             extra_plain_lyrics: false,
@@ -195,7 +199,8 @@ pub fn ensure_table(conn: &Connection) -> rusqlite::Result<()> {
             extra_refused_words INTEGER NOT NULL DEFAULT 1,
             repair_replaces_text INTEGER NOT NULL DEFAULT 0,
             repair_keeps_word_timing INTEGER NOT NULL DEFAULT 1,
-            refresh_on_start INTEGER NOT NULL DEFAULT 0
+            refresh_on_start INTEGER NOT NULL DEFAULT 0,
+            extra_lrcred INTEGER NOT NULL DEFAULT 0
         );
         INSERT OR IGNORE INTO fork_config (id, schema_version) VALUES (1, {SCHEMA_VERSION});"
     ))?;
@@ -241,6 +246,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         add_column(conn, "fork_config", "repair_replaces_text", "INTEGER NOT NULL DEFAULT 0")?;
         add_column(conn, "fork_config", "repair_keeps_word_timing", "INTEGER NOT NULL DEFAULT 1")?;
         add_column(conn, "fork_config", "refresh_on_start", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column(conn, "fork_config", "extra_lrcred", "INTEGER NOT NULL DEFAULT 0")?;
         if version < REFUSED_WORDS_SETTING {
             stamp_refused_words(conn)?;
         }
@@ -386,7 +392,7 @@ pub fn save(conn: &Connection, config: &ForkConfig) -> rusqlite::Result<ForkConf
 pub fn get(conn: &Connection) -> rusqlite::Result<ForkConfig> {
     let row = conn
         .query_row(
-            "SELECT lyrics_source, local_db_path, fallback_online, tolerant_matching, skip_checked, extra_netease, extra_qq, extra_plain_lyrics, instrumental_titles, extra_amll, extra_apple, apple_user_token, export_word_timestamps, lyrics_edition, extra_refused_words, repair_replaces_text, repair_keeps_word_timing, refresh_on_start FROM fork_config WHERE id = 1",
+            "SELECT lyrics_source, local_db_path, fallback_online, tolerant_matching, skip_checked, extra_netease, extra_qq, extra_plain_lyrics, instrumental_titles, extra_amll, extra_apple, apple_user_token, export_word_timestamps, lyrics_edition, extra_refused_words, repair_replaces_text, repair_keeps_word_timing, refresh_on_start, extra_lrcred FROM fork_config WHERE id = 1",
             [],
             |row| {
                 Ok(ForkConfig {
@@ -408,6 +414,7 @@ pub fn get(conn: &Connection) -> rusqlite::Result<ForkConfig> {
                     repair_replaces_text: row.get(15)?,
                     repair_keeps_word_timing: row.get(16)?,
                     refresh_on_start: row.get(17)?,
+                    extra_lrcred: row.get(18)?,
                 })
             },
         )
@@ -427,7 +434,7 @@ pub fn set(conn: &Connection, config: &ForkConfig) -> rusqlite::Result<()> {
         .map(str::trim)
         .filter(|token| !token.is_empty());
     conn.execute(
-        "UPDATE fork_config SET lyrics_source = ?1, local_db_path = ?2, fallback_online = ?3, tolerant_matching = ?4, skip_checked = ?5, extra_netease = ?6, extra_qq = ?7, extra_plain_lyrics = ?8, instrumental_titles = ?9, extra_amll = ?10, extra_apple = ?11, apple_user_token = ?12, export_word_timestamps = ?13, lyrics_edition = ?14, extra_refused_words = ?15, repair_replaces_text = ?16, repair_keeps_word_timing = ?17, refresh_on_start = ?18 WHERE id = 1",
+        "UPDATE fork_config SET lyrics_source = ?1, local_db_path = ?2, fallback_online = ?3, tolerant_matching = ?4, skip_checked = ?5, extra_netease = ?6, extra_qq = ?7, extra_plain_lyrics = ?8, instrumental_titles = ?9, extra_amll = ?10, extra_apple = ?11, apple_user_token = ?12, export_word_timestamps = ?13, lyrics_edition = ?14, extra_refused_words = ?15, repair_replaces_text = ?16, repair_keeps_word_timing = ?17, refresh_on_start = ?18, extra_lrcred = ?19 WHERE id = 1",
         rusqlite::params![
             config.lyrics_source.as_str(),
             path,
@@ -446,7 +453,8 @@ pub fn set(conn: &Connection, config: &ForkConfig) -> rusqlite::Result<()> {
             config.extra_refused_words,
             config.repair_replaces_text,
             config.repair_keeps_word_timing,
-            config.refresh_on_start
+            config.refresh_on_start,
+            config.extra_lrcred
         ],
     )?;
     Ok(())
@@ -480,6 +488,7 @@ mod tests {
             extra_amll: true,
             extra_apple: true,
             apple_user_token: Some("AgAAAABiZXN0dG9rZW4=".to_owned()),
+            extra_lrcred: true,
             extra_netease: true,
             extra_qq: true,
             extra_plain_lyrics: true,
@@ -631,6 +640,25 @@ mod tests {
     }
 
     #[test]
+    fn a_version_fifteen_table_gains_lrcred_off() {
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_table(&conn).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE fork_config DROP COLUMN extra_lrcred;
+             UPDATE fork_config SET schema_version = 15, extra_qq = 1;",
+        )
+        .unwrap();
+        ensure_table(&conn).unwrap();
+        let config = get(&conn).unwrap();
+        assert!(!config.extra_lrcred, "the new source starts off");
+        assert!(config.extra_qq, "existing switches survive");
+        let version: i64 = conn
+            .query_row("SELECT schema_version FROM fork_config WHERE id = 1", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
     fn serializes_camel_case_for_the_frontend() {
         let json = serde_json::to_value(ForkConfig::default()).unwrap();
         assert_eq!(json["lyricsSource"], "online");
@@ -643,6 +671,7 @@ mod tests {
         assert!(json["appleUserToken"].is_null());
         assert_eq!(json["exportWordTimestamps"], false);
         assert_eq!(json["lyricsEdition"], "follow-file");
+        assert_eq!(json["extraLrcred"], false);
         assert_eq!(json["extraNetease"], false);
         assert_eq!(json["extraPlainLyrics"], false);
         assert_eq!(json["extraRefusedWords"], true);

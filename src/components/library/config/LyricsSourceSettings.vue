@@ -474,8 +474,8 @@
       </div>
       <div class="text-xs text-neutral-500 dark:text-neutral-400">
         Each source you turn on receives the title and artist of tracks LRCLIB could not find
-        (music.163.com for NetEase, c.y.qq.com for QQ Music; AMLL searches through those two and
-        downloads from raw.githubusercontent.com). All are off by default.
+        (lrc.red, music.163.com for NetEase, c.y.qq.com for QQ Music; AMLL searches through those
+        last two and downloads from raw.githubusercontent.com). All are off by default.
       </div>
       <CheckboxButton id="extra-amll" v-model="extraAmll" name="extra-amll">
         AMLL TTML database: word-synced lyrics from a public collection on GitHub, mostly Chinese,
@@ -527,6 +527,9 @@
           {{ appleCheck.text }}
         </div>
       </div>
+      <CheckboxButton id="extra-lrcred" v-model="extraLrcred" name="extra-lrcred">
+        lrc.red: word-synced lyrics from a public lyrics site, some synced or unsynced only
+      </CheckboxButton>
       <CheckboxButton id="extra-netease" v-model="extraNetease" name="extra-netease">
         NetEase Cloud Music: synced lyrics, some word-synced (unofficial API)
       </CheckboxButton>
@@ -662,6 +665,7 @@ const appleUserToken = ref('')
 const appleCheck = ref(null)
 const appleChecking = ref(false)
 const appleSigningIn = ref(false)
+const extraLrcred = ref(false)
 const extraNetease = ref(false)
 const extraQq = ref(false)
 const extraPlainLyrics = ref(false)
@@ -806,6 +810,7 @@ const load = async () => {
   extraAmll.value = config.extraAmll === true
   extraApple.value = config.extraApple === true
   appleUserToken.value = config.appleUserToken || ''
+  extraLrcred.value = config.extraLrcred === true
   extraNetease.value = config.extraNetease === true
   extraQq.value = config.extraQq === true
   extraPlainLyrics.value = config.extraPlainLyrics === true
@@ -862,6 +867,7 @@ const currentConfig = () => ({
   extraAmll: extraAmll.value,
   extraApple: extraApple.value,
   appleUserToken: appleUserToken.value.trim() || null,
+  extraLrcred: extraLrcred.value,
   extraNetease: extraNetease.value,
   extraQq: extraQq.value,
   extraPlainLyrics: extraPlainLyrics.value,

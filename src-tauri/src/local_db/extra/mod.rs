@@ -4,11 +4,12 @@
 //! The ladder goes from the best result to the worst: sources that give
 //! synced lyrics come before sources that only give plain text, each one is a
 //! switch that is off by default, and each is tried only when the one above
-//! had nothing. The ladder has four steps: the AMLL TTML database
+//! had nothing. The ladder has five steps: the AMLL TTML database
 //! (`super::word_sync::amll`, word-synced lyrics), Apple Music
 //! (`super::word_sync::apple`, word-synced lyrics with the user's own
-//! subscription), NetEase Cloud Music (`netease.rs`, word-synced where
-//! NetEase has them, else synced LRC) and QQ Music (`qq.rs`, synced LRC).
+//! subscription), lrc.red (`lrcred.rs`, word-synced or line-synced TTML by
+//! ISRC), NetEase Cloud Music (`netease.rs`, word-synced where NetEase has
+//! them, else synced LRC) and QQ Music (`qq.rs`, synced LRC).
 //!
 //! A candidate from an extra source is held to the same rules as a tolerant
 //! local match (`tolerant::Matcher`): the title must equal one of the file's
@@ -28,6 +29,7 @@
 //! download log (`SourceTrouble`) rather than looking like "no lyrics".
 
 pub mod lrc;
+pub mod lrcred;
 pub mod netease;
 pub mod qq;
 #[cfg(test)]
@@ -57,6 +59,9 @@ pub enum ExtraSource {
     /// Apple Music through its web app's private API, word-synced lyrics
     /// (`super::word_sync::apple`).
     Apple,
+    /// lrc.red, a public lyrics site with a documented JSON API, word-synced
+    /// lyrics by ISRC (`lrcred.rs`).
+    LrcRed,
     /// NetEase Cloud Music, unofficial JSON API, synced lyrics.
     Netease,
     /// QQ Music, unofficial JSON API, synced lyrics.
@@ -67,6 +72,7 @@ impl ExtraSource {
     pub const LADDER: &'static [ExtraSource] = &[
         ExtraSource::Amll,
         ExtraSource::Apple,
+        ExtraSource::LrcRed,
         ExtraSource::Netease,
         ExtraSource::Qq,
     ];
@@ -76,6 +82,7 @@ impl ExtraSource {
         match self {
             ExtraSource::Amll => "amll",
             ExtraSource::Apple => "apple",
+            ExtraSource::LrcRed => "lrcred",
             ExtraSource::Netease => "netease",
             ExtraSource::Qq => "qq",
         }
@@ -85,6 +92,7 @@ impl ExtraSource {
         match self {
             ExtraSource::Amll => config.extra_amll,
             ExtraSource::Apple => config.extra_apple,
+            ExtraSource::LrcRed => config.extra_lrcred,
             ExtraSource::Netease => config.extra_netease,
             ExtraSource::Qq => config.extra_qq,
         }
@@ -202,18 +210,23 @@ pub fn timing_doubt(response: &RawResponse, duration: f64) -> Option<TimingDoubt
 
 /// What an answer is held back for, worst first in the order: timing that
 /// cannot be followed, then masked words when uncensored lyrics are
-/// `wanted`, then lyrics that stop early. `None` for an answer to take at
-/// once. A smaller doubt is a better answer.
-pub fn doubt(note: &ExtraNote, wanted: Edition) -> Option<(bool, bool, bool)> {
+/// `wanted`, then plain lyrics (a source below may have them synced), then
+/// lyrics that stop early. `None` for an answer to take at once. A smaller
+/// doubt is a better answer.
+pub fn doubt(note: &ExtraNote, wanted: Edition) -> Option<Doubt> {
     let wrong_words = note.masked && wanted == Edition::Explicit;
-    (wrong_words || note.timing.is_some()).then(|| {
+    (wrong_words || note.plain || note.timing.is_some()).then(|| {
         (
             note.timing.is_some_and(TimingDoubt::unusable),
             wrong_words,
+            note.plain,
             note.timing.is_some(),
         )
     })
 }
+
+/// See `doubt`.
+pub type Doubt = (bool, bool, bool, bool);
 
 /// An answer whose timing cannot be followed, turned into plain lyrics: the
 /// words are worth having, the stamps are not.
@@ -407,7 +420,7 @@ where
     // The best answer held back so far, with what it was held back for:
     // timing that cannot be followed is worse than masked words, which are
     // worse than lyrics that stop early. The first of equals stays.
-    let mut held: Option<((bool, bool, bool), (RawResponse, ExtraNote))> = None;
+    let mut held: Option<(Doubt, (RawResponse, ExtraNote))> = None;
     for (candidate, rule, album_matched) in picked.into_iter().take(limit) {
         asked += 1;
         match fetch(candidate.id.clone()).await {
@@ -551,6 +564,12 @@ pub fn build_client_pinned(timeout: Duration) -> Result<reqwest::Client, String>
         .map_err(|error| error.to_string())
 }
 
+/// An answer that was not a success, so a source can tell "no such song"
+/// (404) from a site in trouble.
+#[derive(Debug, thiserror::Error)]
+#[error("HTTP {0}")]
+pub struct HttpStatus(pub reqwest::StatusCode);
+
 /// Sends a GET with `referer` through `client` and reads the body, at most
 /// `MAX_BODY` bytes of it.
 pub async fn fetch_bounded(
@@ -577,7 +596,7 @@ pub async fn fetch_limited(
         .await?;
     let status = response.status();
     if !status.is_success() {
-        anyhow::bail!("HTTP {status}");
+        return Err(HttpStatus(status).into());
     }
     let too_large = || anyhow::anyhow!("answer larger than {} KiB", limit / 1024);
     if response.content_length().is_some_and(|length| length > limit as u64) {
@@ -756,6 +775,7 @@ pub async fn lookup(
             let answer = match source {
                 ExtraSource::Amll => super::word_sync::amll::lookup(request, matcher).await,
                 ExtraSource::Apple => super::word_sync::apple::lookup(request, matcher, config).await,
+                ExtraSource::LrcRed => lrcred::lookup(request, matcher, allow_plain).await,
                 ExtraSource::Netease => netease::lookup(request, matcher, allow_plain).await,
                 ExtraSource::Qq => qq::lookup(request, matcher, allow_plain).await,
             }?;
@@ -797,7 +817,7 @@ where
     // The best answer held back (`doubt`: its timing, or masked words when
     // uncensored lyrics are wanted), kept while the sources below are asked
     // for a sound one, in the same order `first_answer` holds candidates.
-    let mut held: Option<((bool, bool, bool), (RawResponse, ExtraNote))> = None;
+    let mut held: Option<(Doubt, (RawResponse, ExtraNote))> = None;
     for &source in sources {
         if !super::lock(health).breaker(source).allows(Instant::now()) {
             ladder.trouble.push(format!(
@@ -906,6 +926,22 @@ mod tests {
             vec![ExtraSource::Netease, ExtraSource::Qq],
             "declaration order is the order asked"
         );
+    }
+
+    #[test]
+    fn lrcred_is_asked_after_apple_and_before_netease() {
+        let on = ForkConfig {
+            extra_lrcred: true,
+            extra_apple: true,
+            ..config(true, false, false)
+        };
+        assert_eq!(
+            enabled(&on),
+            vec![ExtraSource::Apple, ExtraSource::LrcRed, ExtraSource::Netease]
+        );
+        assert_eq!(tokens(&on), "apple,lrcred,netease,refused-words");
+        let alone = ForkConfig { extra_lrcred: true, ..config(false, false, false) };
+        assert_eq!(tokens(&alone), "lrcred,refused-words");
     }
 
     #[test]
@@ -1365,6 +1401,60 @@ mod tests {
     }
 
     #[test]
+    fn plain_lyrics_wait_for_synced_ones_below() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let plain = |candidate: &Candidate| {
+            let (_, note) = hit(candidate);
+            let response = lrc::to_response(lrc::Lyrics::Plain("only words\nmore words".into()), candidate);
+            (response, ExtraNote { plain: true, ..note })
+        };
+        // As Dragonflies: lrc.red has untimed text, QQ has it synced.
+        let both = [ExtraSource::LrcRed, ExtraSource::Qq];
+        let ladder = runtime.block_on(run_ladder(&both, LADDER_BUDGET, &Mutex::new(Health::default()), Edition::Explicit, true, |source| async move {
+            let candidate = candidate("1", "x", "y", "z", 200.0);
+            Ok(Some(if source == ExtraSource::LrcRed {
+                (plain(&candidate).0, ExtraNote { source, ..plain(&candidate).1 })
+            } else {
+                let (response, note) = synced(&candidate, false);
+                (response, ExtraNote { source, ..note })
+            }))
+        }));
+        match ladder.hit {
+            Some((response, Some(LookupNote::Extra(note)))) => {
+                assert_eq!(note.source, ExtraSource::Qq, "the synced answer below wins");
+                assert!(response.synced_lyrics.is_some());
+            }
+            _ => panic!("QQ's synced lyrics are taken"),
+        }
+        // Nothing synced anywhere: the plain lyrics are still the hit.
+        let ladder = runtime.block_on(run_ladder(&both, LADDER_BUDGET, &Mutex::new(Health::default()), Edition::Explicit, true, |source| async move {
+            let candidate = candidate("1", "x", "y", "z", 200.0);
+            Ok((source == ExtraSource::LrcRed).then(|| plain(&candidate)))
+        }));
+        let (response, _) = ladder.hit.expect("plain lyrics beat no lyrics");
+        assert!(response.plain_lyrics.is_some() && response.synced_lyrics.is_none());
+
+        // One source's candidates: a plain first one waits for a synced second.
+        let picked = ["plain", "synced"]
+            .iter()
+            .map(|id| (candidate(id, "x", "y", "z", 200.0), MatchRule::FullArtist, true))
+            .collect();
+        let (response, _) = runtime
+            .block_on(first_answer(
+                picked,
+                3,
+                Edition::Explicit,
+                |id: String| async move { Ok::<_, anyhow::Error>(id) },
+                |id: &String, candidate: &Candidate, _: MatchRule, _: bool| {
+                    Some(if id == "plain" { plain(candidate) } else { synced(candidate, false) })
+                },
+            ))
+            .unwrap()
+            .unwrap();
+        assert!(response.synced_lyrics.is_some(), "the synced candidate is taken");
+    }
+
+    #[test]
     fn keeping_the_words_of_refused_timing_follows_the_settings() {
         let on = ForkConfig { extra_netease: true, ..ForkConfig::default() };
         let off = ForkConfig { extra_refused_words: false, ..on.clone() };
@@ -1423,7 +1513,7 @@ mod tests {
         let netease_down = |source: ExtraSource| async move {
             match source {
                 ExtraSource::Netease => anyhow::bail!("HTTP 403 Forbidden"),
-                ExtraSource::Amll | ExtraSource::Apple | ExtraSource::Qq => Ok(None),
+                ExtraSource::Amll | ExtraSource::Apple | ExtraSource::LrcRed | ExtraSource::Qq => Ok(None),
             }
         };
         for _ in 0..FAILURE_LIMIT {
